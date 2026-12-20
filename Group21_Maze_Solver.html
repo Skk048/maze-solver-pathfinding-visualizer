@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Group 21 · Maze Solver</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f4ee;color:#143d38;font:16px/1.5 Inter,Arial,sans-serif}main{max-width:900px;margin:auto;padding:40px 20px}header{border-bottom:2px solid #143d38;display:flex;justify-content:space-between;align-items:center;padding-bottom:14px}h1{font:normal clamp(36px,6vw,60px)/1.02 Georgia,serif;margin:30px 0 12px}p{margin:8px 0 20px}.panel{background:white;padding:20px;border:1px solid #c2cec8;border-radius:10px}.controls,.key,.stats{display:flex;flex-wrap:wrap;gap:14px;align-items:end}.controls{margin-bottom:20px}label{font-size:13px;font-weight:bold}select,button{font:inherit;color:inherit}select,.action{display:block;border:1px solid #829d94;border-radius:6px;padding:8px 12px;background:white}.action{cursor:pointer}.run{background:#174e45;color:white}.grid{display:grid;gap:2px;background:#d1dbd5;padding:6px;border-radius:5px}.cell{border:0;background:#fffefa;aspect-ratio:1.25;min-width:0;padding:0;font-weight:bold;cursor:pointer}.cell:focus-visible{outline:3px solid #d34313;z-index:1}.wall{background:#25423d}.visited{background:#a6d7cb}.path{background:#f3bb59}.endpoint{background:#166254;color:white}.key,.stats{margin-top:15px;font-size:14px}.key i{display:inline-block;width:12px;height:12px;margin-right:5px}.stats{border-top:1px solid #cbd3cc;padding-top:14px;justify-content:space-between}.status{font-weight:bold}
+</style>
+<main><header><b>Graph traversal lab</b><span>Group 21</span></header><h1>Maze Solver</h1><p>Compare how BFS and DFS explore the same maze. Click an empty cell to build a wall, or click a wall to remove it.</p>
+<section class="panel"><div class="controls"><label>Maze<select id="preset"><option>Two corridors</option><option>Open grid</option><option>Blocked goal</option></select></label><label>Algorithm<select id="algorithm"><option>BFS</option><option>DFS</option></select></label><button class="action run" id="run">Run search</button><button class="action" id="reset">Reset maze</button></div><div class="grid" id="board" aria-label="Maze editor"></div><div class="key"><b>S · Start</b><b>G · Goal</b><span><i class="wall"></i>Wall</span><span><i class="visited"></i>Explored</span><span><i class="path"></i>Final path</span></div><div class="stats" role="status"><span class="status" id="status">Ready</span><span id="counts"></span></div></section></main>
+<script>
+const layouts = [
+ ['#############','#S..........#','#.#########.#','#.#########.#','#.#########.#','#G..........#','#############'],
+ ['#############','#S..........#','#...........#','#...........#','#...........#','#G..........#','#############'],
+ ['#############','#S..........#','#...........#','#...........#','##..........#','#G#.........#','#############']
+];
+function solve(rows, method) {
+  const width = rows[0].length, cells = rows.join('');
+  const start = cells.indexOf('S'), goal = cells.indexOf('G');
+  const parent = new Int32Array(cells.length).fill(-1);
+  parent[start] = start;
+  const order = [];
+  function neighbors(id) {
+    const r = Math.floor(id / width), c = id % width;
+    return [[r,c+1],[r+1,c],[r,c-1],[r-1,c]].filter(([y,x]) =>
+      y >= 0 && y < rows.length && x >= 0 && x < width && rows[y][x] !== '#'
+    ).map(([y,x]) => y * width + x);
+  }
+  if (method === 'BFS') {
+    const queue = [start];
+    for (let head = 0; head < queue.length; head++) {
+      const id = queue[head];
+      order.push(id);
+      if (id === goal) break;
+      for (const next of neighbors(id)) {
+        if (parent[next] !== -1) continue;
+        parent[next] = id;
+        queue.push(next);
+      }
+    }
+  } else {
+    const stack = [start];
+    order.push(start);
+    while (stack.length) {
+      const id = stack[stack.length - 1];
+      if (id === goal) break;
+      const next = neighbors(id).find(cell => parent[cell] === -1);
+      if (next === undefined) { stack.pop(); continue; }
+      parent[next] = id;
+      stack.push(next);
+      order.push(next);
+    }
+  }
+  const path = [];
+  if (parent[goal] !== -1) {
+    for (let id = goal; id !== start; id = parent[id]) path.push(id);
+    path.push(start);
+    path.reverse();
+  }
+  return {order, path};
+}
+const el = id => document.getElementById(id);
+let rows, generation = 0;
+function draw() {
+  generation++;
+  const board = el('board'), width = rows[0].length;
+  board.style.gridTemplateColumns = 'repeat(' + width + ',1fr)';
+  board.replaceChildren();
+  rows.flat().forEach((value,id) => {
+    const cell = document.createElement('button');
+    const endpoint = 'SG'.includes(value);
+    cell.className = 'cell ' + (endpoint ? 'endpoint' : value === '#' ? 'wall' : '');
+    cell.textContent = endpoint ? value : '';
+    cell.setAttribute('aria-label', 'Row ' + (1+Math.floor(id/width)) + ', column ' + (1+id%width) + ', ' + ({S:'start',G:'goal','#':'wall','.':'open'}[value]));
+    cell.onclick = () => {
+      if (endpoint) return;
+      rows[Math.floor(id/width)][id%width] = value === '#' ? '.' : '#';
+      draw();
+      board.children[id].focus();
+    };
+    board.append(cell);
+  });
+  el('status').textContent = 'Ready';
+  el('counts').textContent = '';
+}
+function resetMaze() { rows = layouts[el('preset').selectedIndex].map(r=>Array.from(r)); draw(); }
+el('preset').onchange = el('reset').onclick = resetMaze;
+el('algorithm').onchange = draw;
+el('run').onclick = async () => {
+  draw();
+  const token = generation;
+  const {order,path} = solve(rows.map(r=>r.join('')),el('algorithm').value);
+  el('status').textContent = 'Exploring…';
+  const cells = el('board').children;
+  for (const id of order) {
+    await new Promise(resolve => setTimeout(resolve,35));
+    if (token !== generation) return;
+    if (!cells[id].classList.contains('endpoint')) cells[id].classList.add('visited');
+  }
+  for (const id of path.slice(1,-1)) cells[id].classList.add('path');
+  el('status').textContent = path.length ? 'Goal reached' : 'No path found';
+  el('counts').textContent = order.length + ' explored' + (path.length ? ' · ' + (path.length-1) + ' moves' : '');
+};
+resetMaze();
+</script></html>
